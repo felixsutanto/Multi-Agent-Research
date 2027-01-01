@@ -99,14 +99,6 @@ The critic's scores are part of the loop. They come from one LLM review of the d
 
 The RAG triad scores (context relevance, groundedness, answer relevance in `src/evaluation/rag_triad.py`) are computed by the API after the graph has finished, when `include_evaluation` is true. They are reported to the UI and never change the report. The overall score is a weighted average with groundedness counting double, defined once in `calculate_overall_score()`. A judge call that fails gives `None` instead of 0.0, so the UI shows "not scored" rather than a score nobody measured. The citation coverage in `src/evaluation/custom_metrics.py` is a regular-expression count of sentences that contain a citation.
 
-## How the code is organized
-
-Each agent module has the same shape. A docstring at the top says which state fields it reads and writes. The node function (`planner_node`, `critic_node`, ...) is first and is the only place that catches errors. The helpers it calls come after it, in the order they are used. Logic that every agent needs lives in `src/agents/common.py`: `record_interaction()` builds the log entry, `append_errors()` extends the error list, and `ask_llm()` fills a prompt and returns the reply text. The planner, critic and RAG triad all parse LLM JSON with the same `parse_json_object()`, so they accept the same reply formats.
-
-The frontend is a Vite + React + TypeScript single-page app in `frontend/`. Pages live in `frontend/src/pages/<Page>/` with their own `components/` folder; only components used on more than one page sit in `frontend/src/components/`. Every API call goes through `httpService` in `frontend/src/services/http/`, which uses `fetch`, checks `response.ok`, throws an `HttpError`, and maps the API's snake_case JSON to camelCase types in one place. Saved runs go through `frontend/src/services/storage/researchHistory.ts`. Components read data through hooks in `frontend/src/hooks/` built on TanStack Query. Every label is in `frontend/src/locales/en.ts` and `id.ts`, so the language switch covers the whole UI. The visual system (tokens, type, components, states) is described in `frontend/DESIGN.md`.
-
-The report text comes from an LLM that read scraped web pages, so the frontend treats it as untrusted. `frontend/src/utils/markdown.ts` parses it into plain data (headings, paragraphs, lists, bold, code and `[N]` citations) and React renders that data as text, which escapes any HTML. Source links are rendered only for `http` and `https` URLs.
-
 ## Design choices and their trade-offs
 
 A fixed pipeline is easy to reason about and cheap to run, because every question costs the same number of LLM calls plus revisions. The cost is flexibility: the planner cannot ask for more research after it has seen the results, and the critic can only send work back to the synthesizer. A natural next step would be a conditional edge from the critic to the researcher when the issue is missing evidence rather than missing citations.
@@ -116,15 +108,3 @@ The researcher uses no LLM, which keeps it fast and deterministic. The trade-off
 The critic fails open: when it cannot produce a review, the user still gets the draft, marked as unapproved. Failing closed would return nothing whenever the critic's LLM call has a problem.
 
 Agents coordinate through state, not messages. LangGraph supports message passing (`messages` with the `add_messages` reducer is in the state for compatibility), but typed fields make each agent's contract explicit and easy to test.
-
-## Questions you should be ready for
-
-"Why does the critic loop back to the synthesizer and not to the researcher?" Most review failures in practice are missing or wrong citations, which the synthesizer can fix with the sources it already has. Looping to research would repeat paid API calls. Adding a research loop for "missing evidence" issues is a reasonable extension.
-
-"How do you stop infinite loops?" With `max_iterations`, counted in drafts, checked in both the critic and `should_revise`, and by counting failed synthesizer rounds. LangGraph's recursion limit (25 steps by default) is a last safety net that the normal settings never reach.
-
-"How do you test an LLM system?" Replace the LLM with a scripted fake per agent and the web tools with canned results, then run the real graph and check the order of agents, what each prompt contained, the loop and its limits, and every failure path. Tests that call real APIs stay separate and run only when keys are present. The frontend's pure functions (markdown parsing, time and text helpers, history storage) get unit tests. This project's test files are kept out of the public repository.
-
-"Is the Python sandbox safe?" It is a restricted `exec` with a whitelist of built-ins and no `import`. That blocks casual misuse, but it is not a security boundary: restricted `exec` in CPython can be escaped. For untrusted users it should run in a separate process or container with a timeout. The `timeout` in the config is currently not enforced.
-
-"What would you change for production?" Enforce the sandbox timeout, run independent web searches concurrently with `asyncio.gather`, restrict CORS to the frontend's domain, persist runs with a real checkpointer, and wire the React frontend to the WebSocket endpoint (it currently uses the blocking POST endpoint).

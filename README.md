@@ -1,13 +1,3 @@
----
-title: Multi-Agent Research System
-emoji: 🔬
-colorFrom: blue
-colorTo: purple
-sdk: docker
-pinned: false
-license: mit
----
-
 # Multi-Agent Research System
 
 Five agents built on LangGraph turn one research question into a written report with numbered citations. A FastAPI backend runs the agents; a Vite + React frontend sends the question and shows the report, the run log and the quality scores.
